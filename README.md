@@ -1,129 +1,74 @@
-# ⚡ VectorCraft-Neon
+# VectorCraft-Neon
 
-[![CI Test Suite](https://github.com/loka0001/vectorcraft-neon/actions/workflows/ci.yml/badge.svg)](https://github.com/loka0001/vectorcraft-neon/actions)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
+[![ci](https://github.com/loka0001/vectorcraft-neon/actions/workflows/ci.yml/badge.svg)](https://github.com/loka0001/vectorcraft-neon/actions/workflows/ci.yml)
 
-> **Automated Logo Centerline & Cut-Line Vectorizer for Neon Signs, CNC Routing, and Laser Fabrication.**  
-> Transforms raster logos (PNG/JPG) into synchronized, multi-layer vector paths: single-stroke neon centerlines, physical tube width simulations, and offset acrylic backing contours.
+Turns a raster logo into the two things a neon sign workshop needs: single-line tube centerlines and an offset cut line for the acrylic backing, as a layered SVG.
 
----
+![The studio: a sample logo next to its traced neon centerlines and backing cut line](docs/screenshot.png)
 
-## 📌 Problem & Commercial Relevance
+## Why
 
-Sign fabrication studios and custom LED neon companies receive hundreds of customer logos daily. Tracing raster artwork by hand in CorelDRAW or Illustrator is tedious and inconsistent:
-- **Centerline Requirement:** Neon tubes follow a single continuous line path (medial axis) for script and thin strokes.
-- **Backing Plate Requirement:** Acrylic backing plates require a smooth, outward offset contour (cut-line) for laser or CNC routing.
-- **Manual Overhead:** Takes 20–40 minutes per logo for a human designer.
+A neon tube follows one line down the middle of a stroke, not its outline. Drawing those lines and the backing shape by hand is slow. This gives a starting drawing that a designer can clean up.
 
-**VectorCraft-Neon** provides an automated, reproducible mathematical pipeline that extracts single-stroke toolpaths and closed cut-line contours in under 2 seconds.
+## How to run
 
----
-
-## 🏗️ Architecture & Pipeline
-
-```
-[Raster Logo Input (PNG/JPG)]
-              │
-              ▼
-   [Adaptive Otsu Binarizer]
-              │
-              ├──────────────────────────────────┐
-              ▼                                  ▼
-[Zhang-Suen Morphological Skeleton]    [Morphological Dilation & Blur]
-              │                                  │
-              ▼                                  ▼
-   [Graph Polyline Tracer]             [Moore Boundary Contour Tracer]
-              │                                  │
-              ▼                                  ▼
- [Douglas-Peucker Simplification]     [Acrylic Offset Simplification]
-              │                                  │
-              └────────────────┬─────────────────┘
-                               ▼
-            [Multi-Layer Production SVG & JSON]
-             ├── Layer 1: Acrylic Cutline (Red dash)
-             ├── Layer 2: Neon Glow Preview (Cyan 6px)
-             └── Layer 3: Neon Centerline Toolpath (Cyan 1.5px)
-```
-
----
-
-## ✨ Features
-
-- **Automated Centerline Tracing:** Pure NumPy vectorized implementation of the Zhang-Suen 8-connected thinning algorithm.
-- **Smooth Acrylic Backplate Generation:** Morphological dilation with adjustable millimeter/pixel offset margins and rounded outer vertices.
-- **Douglas-Peucker Vector Simplification:** Converts pixel staircase artifacts into smooth Bézier polylines.
-- **Production Layered SVG Export:** Clean layer structure directly importable into CorelDRAW, Adobe Illustrator, LightBurn, and CAD software.
-- **Zero Binary C-Dependencies:** Built on pure NumPy and Pillow for 100% cross-platform portability on Linux, Windows, and macOS without OpenCV DLL conflicts.
-- **Interactive Visual Studio:** Built-in Streamlit app for real-time slider-driven tuning and live SVG downloads.
-
----
-
-## 🚀 Quick Start
-
-### 1. Installation
+Python 3.10 or later.
 
 ```bash
 git clone https://github.com/loka0001/vectorcraft-neon.git
 cd vectorcraft-neon
-pip install -r requirements.txt
-pip install -e .
-```
+pip install -e .[studio]
 
-### 2. Command Line Usage
-
-Vectorize any raster logo with a single command:
-
-```bash
-python -m vectorcraft.cli demo/sample_logo.png -o output_neon.svg --offset 25 --tube-width 6 --json toolpath.json
-```
-
-**Options:**
-- `-o, --output`: Target SVG output file path (default: `output_neon.svg`).
-- `--offset`: Acrylic backing cutline padding radius in pixels (default: `25`).
-- `--tube-width`: Diameter of simulated LED tube in pixels (default: `6`).
-- `--min-length`: Minimum pixel length to eliminate dust/noise artifacts (default: `5`).
-- `--epsilon`: Polyline smoothing tolerance (default: `1.5`).
-- `--json`: Output raw toolpath coordinates JSON file for robotic/CNC control.
-
-### 3. Launch Interactive Web Studio
-
-```bash
+# Web studio at http://127.0.0.1:8501
 streamlit run vectorcraft/app.py
+
+# Command line
+vectorcraft demo/sample_logo.png -o neon.svg --json toolpath.json --production
 ```
 
----
+| Option | Default | Meaning |
+|---|---|---|
+| `-o` | `output_neon.svg` | Output SVG |
+| `--offset` | 25 | Backing margin around the artwork, in pixels |
+| `--tube-width` | 6 | Tube diameter in the preview, in pixels |
+| `--epsilon` | 1.5 | Path simplification tolerance |
+| `--min-length` | 5 | Shorter stray branches are dropped as noise |
+| `--invert` | off | Swap foreground and background |
+| `--production` | off | Only cut and tube paths, no preview background or glow |
+| `--json` | none | Also write the coordinates |
 
-## 🧪 Testing & Verification
+All sizes are pixels. Scale the SVG to millimetres in your CAD or laser software.
 
-Run the comprehensive unit and integration test suite:
+## How it works
+
+```mermaid
+flowchart LR
+  A[PNG / JPG] --> B[Flatten transparency<br/>+ Otsu threshold]
+  B --> C[Zhang-Suen thinning] --> D[Trace skeleton graph]
+  B --> E[Dilate by the offset] --> F[Trace each plate]
+  D --> G[Douglas-Peucker] --> H[Layered SVG / JSON]
+  F --> G
+```
+
+- Strokes meet at junctions, and closed shapes such as an `O` come out as closed loops.
+- Parts of a logo closer than twice the offset share a plate. Separate parts each get their own.
+- Only NumPy and Pillow do the image work. Streamlit is needed only for the studio.
+
+## Limits
+
+- Thinning suits strokes and script. Solid shapes, like the bolt in the sample, give a branching skeleton that needs manual editing.
+- Holes inside a backing plate are not cut.
+- Tracing runs in Python, so the studio scales uploads down to 1600 px.
+
+## Test
 
 ```bash
-pytest -v tests/
+pip install -e .[studio,dev]
+pytest
 ```
 
-Test coverage includes:
-- Bimodal Otsu threshold calculation.
-- Zhang-Suen topological thinning invariants (pixel connectivity, width reduction).
-- Douglas-Peucker collinear simplification tests.
-- Acrylic cut-line expansion bounds.
-- End-to-end raster to layered SVG rendering.
+CI runs lint, tests and the sample script on Python 3.10, 3.11 and 3.12.
 
----
+## License
 
-## 📊 Performance Benchmarks
-
-Measured on a standard 400x200 px test logo:
-- **Binarization:** 8 ms
-- **Zhang-Suen Thinning:** 42 ms
-- **Graph Centerline Tracing:** 12 ms
-- **Offset Cut-line Generation:** 18 ms
-- **Total Pipeline Execution:** **~80 ms** (Sub-second vectorization)
-
----
-
-## 📜 License & Attribution
-
-- **License:** MIT License. See [LICENSE](LICENSE) for details.
-- **Attribution:** Algorithmic references documented in [ATTRIBUTION.md](ATTRIBUTION.md).
-- **Author:** [Malek Mesbah](https://github.com/loka0001)
+[MIT](LICENSE). Algorithm references are in [ATTRIBUTION.md](ATTRIBUTION.md), libraries in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
