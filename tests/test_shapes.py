@@ -73,3 +73,11 @@ def test_cli_writes_svg_and_json(tmp_path, monkeypatch):
     main()
     assert "centerline_0" in (tmp_path / "out.svg").read_text()
     assert json.loads((tmp_path / "out.json").read_text())["cutlines"]
+
+
+def test_nothing_is_cut_inside_a_plate():
+    mask = np.zeros((300, 300), dtype=bool)
+    mask[50:250, 50:250] = True
+    mask[58:242, 58:242] = False
+    mask[145:155, 145:155] = True
+    assert len(compute_cutlines(mask, offset_pixels=20)) == 1

@@ -26,6 +26,11 @@ def compute_cutlines(binary_mask, offset_pixels=25, epsilon=2.0):
     smoothed = dilated.filter(ImageFilter.GaussianBlur(radius=max(1.0, offset_pixels * 0.15)))
     plates = np.array(smoothed) > 120
 
+    # Holes are not cut: keep only what the outside background cannot reach, which
+    # also swallows anything sitting inside a hole. The padding makes (0, 0) outside.
+    outside = next(region for region in connected_components(~plates) if region[0, 0])
+    plates = ~outside
+
     cutlines = []
     for component in connected_components(plates):
         contour = trace_outer_boundary(component)
