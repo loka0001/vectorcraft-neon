@@ -1,4 +1,5 @@
 import numpy as np
+
 from vectorcraft.core.skeleton import zhang_suen_thinning
 
 

@@ -16,6 +16,10 @@ def binarize_image(image_input, threshold=None, invert=False, denoise=True):
     else:
         raise TypeError(f"Unsupported image input type: {type(image_input)}")
 
+    # Logos are often drawn on a transparent background. Dropping the alpha channel
+    # would turn that background black, so flatten it onto a contrasting colour first.
+    img = _flatten_alpha(img)
+
     # Convert to Grayscale
     img = img.convert("L")
 
@@ -44,6 +48,17 @@ def binarize_image(image_input, threshold=None, invert=False, denoise=True):
         binary = ~binary
 
     return binary
+
+
+def _flatten_alpha(img):
+    if img.mode not in ("RGBA", "LA", "PA") and "transparency" not in img.info:
+        return img
+    rgba = img.convert("RGBA")
+    alpha = np.array(rgba.getchannel("A"))
+    opaque = np.array(rgba.convert("L"))[alpha > 128]
+    light_artwork = opaque.size > 0 and opaque.mean() > 128
+    background = Image.new("RGBA", rgba.size, (0, 0, 0, 255) if light_artwork else (255, 255, 255, 255))
+    return Image.alpha_composite(background, rgba)
 
 
 def compute_otsu_threshold(grayscale_arr):

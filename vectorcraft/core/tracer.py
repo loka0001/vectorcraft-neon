@@ -1,108 +1,88 @@
-import math
 import numpy as np
+
+_STRAIGHT = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+_DIAGONAL = [(1, 1), (-1, 1), (-1, -1), (1, -1)]
+
+
+def _adjacency(pixels):
+    """8-connected neighbours, skipping diagonals already joined through a corner pixel."""
+    graph = {}
+    for x, y in pixels:
+        found = [(x + dx, y + dy) for dx, dy in _STRAIGHT if (x + dx, y + dy) in pixels]
+        found += [
+            (x + dx, y + dy)
+            for dx, dy in _DIAGONAL
+            if (x + dx, y + dy) in pixels and (x + dx, y) not in pixels and (x, y + dy) not in pixels
+        ]
+        graph[(x, y)] = found
+    return graph
 
 
 def trace_skeleton_paths(skeleton_mask, min_length=4, epsilon=1.5):
     """
-    Traces 1-pixel skeleton into discrete polyline paths [(x, y), ...].
-    Filters out noise segments shorter than `min_length` and applies Douglas-Peucker simplification.
+    Traces a 1-pixel skeleton into polylines [(x, y), ...].
+
+    Strokes are split at junctions and share the junction point, and closed loops
+    end where they start, so the drawing has no gaps. Spurs shorter than
+    `min_length` pixels are dropped as noise. Paths are Douglas-Peucker simplified.
     """
-    # Find all skeleton pixel coordinates (y, x)
-    points_y, points_x = np.where(skeleton_mask)
-    if len(points_y) == 0:
-        return []
+    ys, xs = np.where(skeleton_mask)
+    graph = _adjacency({(int(x), int(y)) for x, y in zip(xs, ys, strict=True)})
+    used = set()
 
-    # Map of remaining coordinates
-    active_points = set(zip(points_x, points_y))
-    paths = []
-
-    # 8-connectivity neighborhood offsets (dx, dy)
-    neighbors = [
-        (1, 0), (1, 1), (0, 1), (-1, 1),
-        (-1, 0), (-1, -1), (0, -1), (1, -1)
-    ]
-
-    # Find endpoints (degree == 1) to start tracing from tips
-    endpoints = []
-    for px, py in active_points:
-        count = sum(1 for dx, dy in neighbors if (px + dx, py + dy) in active_points)
-        if count == 1:
-            endpoints.append((px, py))
-
-    # Trace starting from endpoints first
-    start_candidates = endpoints + list(active_points)
-
-    for start in start_candidates:
-        if start not in active_points:
-            continue
-
-        current_path = [start]
-        active_points.remove(start)
-        curr = start
-
+    def walk(start, following):
+        path = [start]
+        previous, current = start, following
+        used.add(frozenset((previous, current)))
         while True:
-            # Look for adjacent remaining pixel
-            next_pt = None
-            cx, cy = curr
-            for dx, dy in neighbors:
-                cand = (cx + dx, cy + dy)
-                if cand in active_points:
-                    next_pt = cand
-                    break
+            path.append(current)
+            if len(graph[current]) != 2 or current == start:
+                return path
+            previous, current = current, next(p for p in graph[current] if p != previous)
+            used.add(frozenset((previous, current)))
 
-            if next_pt:
-                current_path.append(next_pt)
-                active_points.remove(next_pt)
-                curr = next_pt
-            else:
-                break
+    paths = []
+    ordered = sorted(graph, key=lambda p: (p[1], p[0]))
+    # Open strokes start at endpoints and junctions; what is left over is loops.
+    for node in ordered:
+        if len(graph[node]) != 2:
+            for neighbour in graph[node]:
+                if frozenset((node, neighbour)) not in used:
+                    paths.append(walk(node, neighbour))
+    for node in ordered:
+        if len(graph[node]) == 2 and frozenset((node, graph[node][0])) not in used:
+            paths.append(walk(node, graph[node][0]))
 
-        if len(current_path) >= min_length:
-            # Simplify path
-            simplified = simplify_path(current_path, epsilon=epsilon)
-            paths.append(simplified)
+    def is_noise(path):
+        has_free_end = len(graph[path[0]]) == 1 or len(graph[path[-1]]) == 1
+        is_loop = path[0] == path[-1]
+        return len(path) < min_length and (has_free_end or is_loop)
 
-    return paths
+    return [simplify_path(path, epsilon=epsilon) for path in paths if not is_noise(path)]
 
 
 def simplify_path(points, epsilon=1.5):
-    """
-    Douglas-Peucker polyline simplification algorithm.
-    Reduces redundant collinear points within epsilon distance.
-    """
+    """Douglas-Peucker simplification (iterative, so long outlines cannot overflow the stack)."""
     if len(points) <= 2:
-        return points
+        return list(points)
 
-    # Find point with max perpendicular distance from line segment (start -> end)
-    start = np.array(points[0], dtype=float)
-    end = np.array(points[-1], dtype=float)
-    
-    line_vec = end - start
-    line_len = np.linalg.norm(line_vec)
-
-    max_dist = 0.0
-    index = 0
-
-    if line_len == 0:
-        # Start and end are identical point
-        dists = [np.linalg.norm(np.array(p) - start) for p in points[1:-1]]
-        if dists:
-            max_dist = max(dists)
-            index = dists.index(max_dist) + 1
-    else:
-        line_unit = line_vec / line_len
-        normal = np.array([-line_unit[1], line_unit[0]])
-
-        for i in range(1, len(points) - 1):
-            pt = np.array(points[i], dtype=float)
-            dist = abs(np.dot(pt - start, normal))
-            if dist > max_dist:
-                max_dist = dist
-                index = i
-
-    if max_dist > epsilon:
-        left = simplify_path(points[:index + 1], epsilon)
-        right = simplify_path(points[index:], epsilon)
-        return left[:-1] + right
-    else:
-        return [points[0], points[-1]]
+    array = np.asarray(points, dtype=float)
+    keep = {0, len(points) - 1}
+    pending = [(0, len(points) - 1)]
+    while pending:
+        first, last = pending.pop()
+        if last - first < 2:
+            continue
+        line = array[last] - array[first]
+        length = np.hypot(*line)
+        offsets = array[first + 1:last] - array[first]
+        if length == 0:  # closed loop: measure from the shared point
+            distances = np.hypot(offsets[:, 0], offsets[:, 1])
+        else:
+            distances = np.abs(offsets[:, 0] * line[1] - offsets[:, 1] * line[0]) / length
+        far = int(np.argmax(distances))
+        if distances[far] > epsilon:
+            split = first + 1 + far
+            keep.add(split)
+            pending += [(first, split), (split, last)]
+    return [points[i] for i in sorted(keep)]

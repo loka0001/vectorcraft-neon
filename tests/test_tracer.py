@@ -1,5 +1,6 @@
 import numpy as np
-from vectorcraft.core.tracer import trace_skeleton_paths, simplify_path
+
+from vectorcraft.core.tracer import simplify_path, trace_skeleton_paths
 
 
 def test_simplify_path_straight_line():

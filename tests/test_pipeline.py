@@ -1,13 +1,15 @@
 import os
 import tempfile
+
 from PIL import Image, ImageDraw
+
 from vectorcraft import (
     binarize_image,
-    zhang_suen_thinning,
-    trace_skeleton_paths,
-    compute_cutline_contour,
+    compute_cutlines,
+    export_json_paths,
     export_layered_svg,
-    export_json_paths
+    trace_skeleton_paths,
+    zhang_suen_thinning,
 )
 
 
@@ -33,12 +35,12 @@ def test_full_vectorcraft_pipeline():
         centerlines = trace_skeleton_paths(skeleton, min_length=3, epsilon=1.0)
         assert len(centerlines) > 0
 
-        cutline = compute_cutline_contour(binary, offset_pixels=10, epsilon=1.0)
-        assert len(cutline) >= 4
+        cutlines = compute_cutlines(binary, offset_pixels=10, epsilon=1.0)
+        assert len(cutlines) == 1 and len(cutlines[0]) >= 4
 
         # 3. Export
-        export_layered_svg(svg_path, 150, 150, centerlines, cutline=cutline)
-        export_json_paths(json_path, centerlines, cutline, 150, 150)
+        export_layered_svg(svg_path, 150, 150, centerlines, cutlines=cutlines)
+        export_json_paths(json_path, centerlines, cutlines, 150, 150)
 
         assert os.path.exists(svg_path)
         assert os.path.exists(json_path)

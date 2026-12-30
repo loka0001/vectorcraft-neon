@@ -1,13 +1,14 @@
 import numpy as np
-from vectorcraft.core.cutline import compute_cutline_contour
+
+from vectorcraft.core.cutline import compute_cutlines
 
 
-def test_compute_cutline_contour():
+def test_compute_cutlines():
     # Square in center
     mask = np.zeros((100, 100), dtype=bool)
     mask[30:70, 30:70] = True
 
-    cutline = compute_cutline_contour(mask, offset_pixels=15, epsilon=2.0)
+    (cutline,) = compute_cutlines(mask, offset_pixels=15, epsilon=2.0)
     assert len(cutline) >= 4
     # Cutline should enclose area larger than 30:70
     min_x = min(pt[0] for pt in cutline)

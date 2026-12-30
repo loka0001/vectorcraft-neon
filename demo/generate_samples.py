@@ -4,17 +4,16 @@ import sys
 # Ensure vectorcraft can be imported without pip install -e .
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 from vectorcraft.core.binarizer import binarize_image
+from vectorcraft.core.cutline import compute_cutlines
+from vectorcraft.core.exporter import export_json_paths, export_layered_svg
 from vectorcraft.core.skeleton import zhang_suen_thinning
 from vectorcraft.core.tracer import trace_skeleton_paths
-from vectorcraft.core.cutline import compute_cutline_contour
-from vectorcraft.core.exporter import export_layered_svg, export_json_paths
 
 
-def generate_synthetic_logo(output_path, text="NEON", width=400, height=200):
+def generate_synthetic_logo(output_path, width=400, height=200):
     """Draws a clean raster sign logo for testing and demonstration."""
     # Create white canvas
     img = Image.new("RGB", (width, height), color=(255, 255, 255))
@@ -56,7 +55,7 @@ def run_demo():
     output_json_path = os.path.join(demo_dir, "sample_toolpath.json")
 
     print(f"1. Generating synthetic sign logo: {sample_logo_path}")
-    generate_synthetic_logo(sample_logo_path, text="NOW", width=420, height=200)
+    generate_synthetic_logo(sample_logo_path, width=420, height=200)
 
     print("2. Running VectorCraft-Neon pipeline...")
     img = Image.open(sample_logo_path)
@@ -65,15 +64,15 @@ def run_demo():
     binary = binarize_image(img)
     skeleton = zhang_suen_thinning(binary)
     centerlines = trace_skeleton_paths(skeleton, min_length=4, epsilon=1.5)
-    cutline = compute_cutline_contour(binary, offset_pixels=20, epsilon=1.5)
+    cutlines = compute_cutlines(binary, offset_pixels=20, epsilon=1.5)
 
-    export_layered_svg(output_svg_path, w, h, centerlines, cutline=cutline, tube_diameter_px=6)
-    export_json_paths(output_json_path, centerlines, cutline, w, h)
+    export_layered_svg(output_svg_path, w, h, centerlines, cutlines=cutlines, tube_diameter_px=6)
+    export_json_paths(output_json_path, centerlines, cutlines, w, h)
 
     print(f"3. Layered SVG saved: {output_svg_path}")
     print(f"4. Toolpath JSON saved: {output_json_path}")
     print(f"   -> Extracted Centerline Segments: {len(centerlines)}")
-    print(f"   -> Acrylic Cutline Vertices: {len(cutline)}")
+    print(f"   -> Acrylic backing plates: {len(cutlines)}")
     print("Demo completed successfully!")
 
 

@@ -6,71 +6,69 @@ def export_layered_svg(
     width,
     height,
     centerlines=None,
-    contours=None,
-    cutline=None,
-    tube_diameter_px=6
+    cutlines=None,
+    tube_diameter_px=6,
+    preview=True,
 ):
     """
-    Exports a structured multi-layer SVG compatible with CorelDRAW, Adobe Illustrator, and Laser/CNC CAD.
-    
-    Layers:
-      1. neon_centerlines: Cyan single-line path representation of the neon LED tube centers.
-      2. neon_tube_preview: Semi-transparent glow simulating physical LED tube width.
-      3. acrylic_cutline: Red cutting path representing the acrylic backing plate offset.
-      4. artwork_contours: Optional outline vectors.
+    Writes a layered SVG. Layers: acrylic cut lines (red), tube centerlines (cyan).
+
+    With `preview`, a dark background and a tube-width glow are added for viewing.
+    Turn it off for files sent to a cutter, so only real paths are in them.
+
+    The drawing is enlarged to fit cut lines that extend past the source image.
     """
     centerlines = centerlines or []
-    contours = contours or []
-    cutline = cutline or []
+    cutlines = [c for c in (cutlines or []) if len(c) >= 3]
+
+    # Leave room around cut lines so their stroke is not clipped at the edge.
+    margin = 4
+    points = [p for path in cutlines for p in path]
+    left = min([0] + [p[0] - margin for p in points])
+    top = min([0] + [p[1] - margin for p in points])
+    view_width = max([width] + [p[0] + margin for p in points]) - left
+    view_height = max([height] + [p[1] + margin for p in points]) - top
 
     svg_parts = [
-        f'<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}px" height="{height}px" version="1.1">',
-        f'  <defs>',
-        f'    <filter id="neon-glow" x="-20%" y="-20%" width="140%" height="140%">',
-        f'      <feGaussianBlur stdDeviation="3" result="blur" />',
-        f'      <feMerge>',
-        f'        <feMergeNode in="blur" />',
-        f'        <feMergeNode in="SourceGraphic" />',
-        f'      </feMerge>',
-        f'    </filter>',
-        f'  </defs>',
-        f'  <!-- Layer 0: Dark Background for Preview -->',
-        f'  <rect width="100%" height="100%" fill="#121216" />'
+        '<?xml version="1.0" encoding="UTF-8" standalone="no"?>',
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{left} {top} {view_width} {view_height}" width="{view_width}px" height="{view_height}px" version="1.1">',
     ]
-
-    # Layer 1: Acrylic Cutline (Backplate)
-    if cutline and len(cutline) >= 3:
-        d_path = _points_to_svg_path(cutline, closed=True)
+    if preview:
         svg_parts.extend([
-            f'  <g id="layer_acrylic_cutline" stroke="#FF2A2A" stroke-width="2" fill="none" stroke-dasharray="4,4">',
-            f'    <path d="{d_path}" id="cutline_path" />',
-            f'  </g>'
+            '  <defs>',
+            '    <filter id="neon-glow" x="-20%" y="-20%" width="140%" height="140%">',
+            '      <feGaussianBlur stdDeviation="3" result="blur" />',
+            '      <feMerge>',
+            '        <feMergeNode in="blur" />',
+            '        <feMergeNode in="SourceGraphic" />',
+            '      </feMerge>',
+            '    </filter>',
+            '  </defs>',
+            f'  <rect x="{left}" y="{top}" width="{view_width}" height="{view_height}" fill="#121216" />',
         ])
 
+    # Layer 1: Acrylic Cutline (Backplate)
+    if cutlines:
+        svg_parts.append('  <g id="layer_acrylic_cutline" stroke="#FF2A2A" stroke-width="2" fill="none">')
+        for idx, path in enumerate(cutlines):
+            svg_parts.append(f'    <path d="{_points_to_svg_path(path, closed=True)}" id="cutline_{idx}" />')
+        svg_parts.append('  </g>')
+
     # Layer 2: Neon Tube Glow Simulation (Physical Tube Width)
-    if centerlines:
+    if preview and centerlines:
         svg_parts.append(f'  <g id="layer_neon_tube_preview" stroke="#00F0FF" stroke-width="{tube_diameter_px}" fill="none" stroke-linecap="round" stroke-linejoin="round" opacity="0.45" filter="url(#neon-glow)">')
         for idx, path in enumerate(centerlines):
             d_path = _points_to_svg_path(path, closed=False)
             svg_parts.append(f'    <path d="{d_path}" id="tube_glow_{idx}" />')
-        svg_parts.append(f'  </g>')
+        svg_parts.append('  </g>')
 
     # Layer 3: Neon Centerlines (Toolpath for Production)
     if centerlines:
-        svg_parts.append(f'  <g id="layer_neon_centerline" stroke="#00FFFF" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round">')
+        svg_parts.append('  <g id="layer_neon_centerline" stroke="#00FFFF" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round">')
         for idx, path in enumerate(centerlines):
             d_path = _points_to_svg_path(path, closed=False)
             svg_parts.append(f'    <path d="{d_path}" id="centerline_{idx}" />')
-        svg_parts.append(f'  </g>')
-
-    # Layer 4: Original Contours (if any)
-    if contours:
-        svg_parts.append(f'  <g id="layer_artwork_contours" stroke="#39FF14" stroke-width="1" fill="none" stroke-linecap="round" opacity="0.8">')
-        for idx, path in enumerate(contours):
-            d_path = _points_to_svg_path(path, closed=True)
-            svg_parts.append(f'    <path d="{d_path}" id="contour_{idx}" />')
-        svg_parts.append(f'  </g>')
+        svg_parts.append('  </g>')
 
     svg_parts.append('</svg>')
 
@@ -81,7 +79,7 @@ def export_layered_svg(
     return output_path
 
 
-def export_json_paths(output_path, centerlines, cutline, width, height):
+def export_json_paths(output_path, centerlines, cutlines, width, height):
     """Exports raw vector path coordinate arrays for API integrations."""
     data = {
         "dimensions": {"width": width, "height": height},
@@ -89,8 +87,9 @@ def export_json_paths(output_path, centerlines, cutline, width, height):
             [{"x": round(float(pt[0]), 2), "y": round(float(pt[1]), 2)} for pt in path]
             for path in centerlines
         ],
-        "cutline": [
-            {"x": round(float(pt[0]), 2), "y": round(float(pt[1]), 2)} for pt in cutline
+        "cutlines": [
+            [{"x": round(float(pt[0]), 2), "y": round(float(pt[1]), 2)} for pt in path]
+            for path in cutlines
         ],
         "stats": {
             "total_paths": len(centerlines),
